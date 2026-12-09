@@ -152,7 +152,9 @@ let frNow = null;
 // ---- running session: shown first and refreshed every few seconds; once Promethee stops it, the
 // list is reloaded and the finished session becomes the default (ready to publish) ----
 const liveLabel = l => `▶ Running · ${l.durLabel}${l.task ? ' · ' + l.task : ''}`;
-function withLive(l) { return { ...l, pickLabel: liveLabel(l), rank: (frNow && frNow.rank) ?? (sessions.find(x => !x.live) || {}).rank ?? 1, streak: profile.streak }; }
+function withLive(l) { return { ...l, pickLabel: liveLabel(l), rank: (frNow && frNow.rank) ?? (sessions.find(x => !x.live) || {}).rank ?? 1, streak: liveStreak(l) }; }
+// a running session counts for the streak once it reaches 600 s of credited time (as in Promethee)
+function liveStreak(l) { return (l.companion?.trackedSeconds || 0) >= 600 && profile.liveStreak != null ? profile.liveStreak : profile.streak; }
 function fillSessionSelect(sel) {
   const ssel = $('sessionSel'); ssel.innerHTML = '';
   sessions.forEach((s, i) => { const o = document.createElement('option'); o.value = i; o.textContent = (s.live ? '' : (posts[s.sessionId] ? '● ' : '○ ')) + s.pickLabel; ssel.appendChild(o); });
