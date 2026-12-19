@@ -130,6 +130,13 @@ body{font-family:var(--b-font);color:var(--cream)}
 .chal-k{text-transform:uppercase;color:#c9a457}
 .chal-xp{font-weight:700}
 .chal-t{font-family:var(--n-font);font-weight:600;font-variant-numeric:tabular-nums;color:#fff1c9;letter-spacing:.2px;font-size:1.15em}
+/* offer open in Promethee: brighter pill that pulses until it is accepted or dismissed */
+.chal.offer{background:#3a2608;border-color:#ffd04a;animation:offerpulse 1.1s ease-in-out infinite}
+.chal.offer .chal-t{font-family:var(--m-font);font-size:1em;letter-spacing:.6px}
+@keyframes offerpulse{0%,100%{box-shadow:0 4px 12px rgba(0,0,0,.45),0 0 0 0 rgba(255,208,74,.0)}50%{box-shadow:0 4px 12px rgba(0,0,0,.45),0 0 0 3px rgba(255,208,74,.45)}}
+/* estimate of the next offer: quieter */
+.chal.next{background:#1c160d;border-color:rgba(255,200,74,.3);color:#c9a457}
+.chal.next .chal-t{color:#e8d6a8}
 /* challenge done: golden "+XP" rising + box glow */
 .xpwin{position:absolute;left:50%;top:38%;transform:translateX(-50%);white-space:nowrap;font-family:var(--n-font);font-weight:700;font-size:max(30px,calc(var(--m) * .2));
   color:#ffd04a;-webkit-text-stroke:2px #2a1606;paint-order:stroke fill;text-shadow:0 0 16px rgba(255,200,60,.8),0 3px 8px rgba(0,0,0,.7);pointer-events:none;z-index:9;
