@@ -22,7 +22,7 @@
 
   var mascot = document.getElementById('mascot'), fbox = document.getElementById('fbox'), flash = document.getElementById('flash'), root = document.getElementById('root');
   var state = null, view = null, cdTimer = null, waveTimer = null, boxKey = '', lastPlusAt = 0;
-  var chalTimer = null, celebrated = {}, seenDone = null;
+  var chalTimer = null, celebrated = {}, seenDone = null, seenOffer = {};
 
   function fxHTML(f) {
     var tr = (f.flip ? 'scaleX(-1) ' : '') + 'rotate(' + (f.rot || 0) + 'deg)';
@@ -65,9 +65,15 @@
     } else {
       var s = v.stats;
       var ch = s.challenge && !celebrated[s.challenge.id] ? s.challenge : null;
-      key = 'stats:' + JSON.stringify([s.switches, s.penalty, s.focus, s.late, v.paused, ch && ch.id, ch && ch.xp]);
+      var of = !ch && s.offer ? s.offer : null;          // Promethee's Accept popup is open
+      var nx = !ch && !of && s.next ? s.next : null;     // estimate of the next offer
+      key = 'stats:' + JSON.stringify([s.switches, s.penalty, s.focus, s.late, v.paused, ch && ch.id, ch && ch.xp, of && of.id, nx && nx.xp]);
       var warn = s.late ? '<span class="warnbadge">!<span class="tt">Companion started after the session began: idle time before it launched is unknown, so focus may differ slightly from Promethee.</span></span>' : '';
-      html = (ch ? '<div class="chal" id="chal"><span class="chal-k">Challenge</span><span class="chal-xp">+' + ch.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>' : '') +
+      var pill = ch ? '<div class="chal" id="chal"><span class="chal-k">Challenge</span><span class="chal-xp">+' + ch.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>'
+        : of ? '<div class="chal offer" id="chal"><span class="chal-k">New challenge</span><span class="chal-xp">+' + of.xp + ' XP</span></div>'
+        : nx ? '<div class="chal next" id="chal"><span class="chal-k">Next</span><span class="chal-xp">+' + nx.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>'
+        : '';
+      html = pill +
         (v.paused ? '<span class="paused-tag">Paused</span>' : '') + '<div class="dwrap"><div class="dash">' +
         '<div class="stat" id="statSw"><span class="num sw">' + s.switches + '</span><span class="lbl">switch</span></div>' +
         '<div class="stat"><span class="num ml">' + (s.penalty > 0 ? '-' + s.penalty : '0') + '</span><span class="lbl">penalty</span></div>' +
@@ -105,6 +111,20 @@
     var left = ch.endsAt ? (ch.endsAt - Date.now()) / 1000 : ch.frozenSec;
     if (el) el.textContent = fmtLeft(left);
     if (ch.endsAt && left <= 0) celebrate(ch.id, ch.xp);
+  }
+  // next offer: Promethee checks every 30 s, so it shows up within ~30 s after the countdown ends
+  function tickNext() {
+    var nx = view && view.stats && view.stats.next, el = document.getElementById('chalT');
+    if (!nx || !el) return;
+    var left = nx.endsAt ? (nx.endsAt - Date.now()) / 1000 : nx.frozenSec;
+    el.textContent = left > 0 ? fmtLeft(left) : 'soon';
+  }
+  function checkOffer(v) {
+    var of = v.stats && v.stats.offer;
+    if (!of || seenOffer[of.id]) return;
+    seenOffer[of.id] = true;
+    peek(4000);
+    mascot.classList.add('pop'); setTimeout(function () { mascot.classList.remove('pop'); }, 360);
   }
   function celebrate(id, xp) {
     if (celebrated[id]) return;
@@ -147,7 +167,7 @@
 
   function render(v) {
     var prev = view;
-    if (v.stats) checkChallenges(v);
+    if (v.stats) { checkChallenges(v); checkOffer(v); }
     view = v;
     if (v.mode !== state) {
       var first = state === null;
@@ -165,6 +185,7 @@
     }
     clearInterval(chalTimer); chalTimer = null;
     if (v.mode !== 'alert' && v.stats && v.stats.challenge) { tickChallenge(); chalTimer = setInterval(tickChallenge, 500); }
+    else if (v.mode !== 'alert' && v.stats && v.stats.next) { tickNext(); chalTimer = setInterval(tickNext, 500); }
     clearInterval(cdTimer); cdTimer = null;
     if (v.mode === 'alert' && v.alert) { tickCountdown(); cdTimer = setInterval(tickCountdown, 100); }
     updateOpen();
