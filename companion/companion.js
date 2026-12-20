@@ -66,11 +66,15 @@
       var s = v.stats;
       var ch = s.challenge && !celebrated[s.challenge.id] ? s.challenge : null;
       var of = !ch && s.offer ? s.offer : null;          // Promethee's Accept popup is open
-      var nx = !ch && !of && s.next ? s.next : null;     // estimate of the next offer
-      key = 'stats:' + JSON.stringify([s.switches, s.penalty, s.focus, s.late, v.paused, ch && ch.id, ch && ch.xp, of && of.id, nx && nx.xp]);
+      var bd = !ch && !of ? boardPill(s) : null;         // off-the-boards guard (or "switch counted")
+      var nx = !ch && !of && !bd && s.next ? s.next : null;     // estimate of the next offer
+      key = 'stats:' + JSON.stringify([s.switches, s.penalty, s.focus, s.late, v.paused, ch && ch.id, ch && ch.xp, of && of.id, nx && nx.xp, bd && [bd.state, bd.switches, bd.needed]]);
       var warn = s.late ? '<span class="warnbadge">!<span class="tt">Companion started after the session began: idle time before it launched is unknown, so focus may differ slightly from Promethee.</span></span>' : '';
       var pill = ch ? '<div class="chal" id="chal"><span class="chal-k">Challenge</span><span class="chal-xp">+' + ch.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>'
         : of ? '<div class="chal offer" id="chal"><span class="chal-k">New challenge</span><span class="chal-xp">+' + of.xp + ' XP</span></div>'
+        : bd ? (bd.state === 'off' ? '<div class="chal board off" id="chal"><span class="chal-k">Off board</span><span class="chal-xp">' + bd.switches + '/' + bd.needed + '</span><span class="chal-t">Switch app</span></div>'
+          : bd.state === 'ok' ? '<div class="chal board ok" id="chal"><span class="chal-k">Switch counted</span><span class="chal-xp">' + bd.switches + '/' + bd.needed + '</span></div>'
+          : '<div class="chal board' + (bd.state === 'warn' ? ' warn' : '') + '" id="chal"><span class="chal-k">' + (bd.state === 'warn' ? 'Switch app' : 'Board') + '</span><span class="chal-xp">' + bd.switches + '/' + bd.needed + '</span><span class="chal-t" id="chalT">--:--</span></div>')
         : nx ? '<div class="chal next" id="chal"><span class="chal-k">Next</span><span class="chal-xp">+' + nx.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>'
         : '';
       html = pill +
@@ -111,6 +115,29 @@
     var left = ch.endsAt ? (ch.endsAt - Date.now()) / 1000 : ch.frozenSec;
     if (el) el.textContent = fmtLeft(left);
     if (ch.endsAt && left <= 0) celebrate(ch.id, ch.xp);
+  }
+  // Off-the-boards guard. After a switch that fixed a warn/off state, "Switch counted" shows a few seconds.
+  var boardPrev = null, boardOkUntil = 0, boardPeeked = {};
+  function boardPill(s) {
+    var b = s.board, now = Date.now();
+    if (boardPrev && (boardPrev.state === 'warn' || boardPrev.state === 'off') && s.switches > boardPrev.switches && (!b || b.state === 'count' || b.deadlineSec > boardPrev.deadlineSec)) {
+      boardOkUntil = now + 6000;
+      setTimeout(function () { boxKey = null; if (view) renderBox(view); }, 6100);
+    }
+    boardPrev = b ? { state: b.state, switches: s.switches, deadlineSec: b.deadlineSec } : { state: 'none', switches: s.switches, deadlineSec: 0 };
+    if (now < boardOkUntil) return { state: 'ok', switches: s.switches, needed: b ? b.needed : s.switches };
+    if (!b) return null;
+    if ((b.state === 'warn' || b.state === 'off') && !boardPeeked[b.state + b.deadlineSec]) {
+      boardPeeked[b.state + b.deadlineSec] = true;
+      peek(4000);
+    }
+    return b;
+  }
+  function tickBoard() {
+    var b = view && view.stats && view.stats.board, el = document.getElementById('chalT');
+    if (!b || !el) return;
+    var left = b.endsAt ? (b.endsAt - Date.now()) / 1000 : b.frozenSec;
+    el.textContent = left > 0 ? fmtLeft(left) : '0:00';
   }
   // next offer: Promethee checks every 30 s, so it shows up within ~30 s after the countdown ends
   function tickNext() {
@@ -185,6 +212,7 @@
     }
     clearInterval(chalTimer); chalTimer = null;
     if (v.mode !== 'alert' && v.stats && v.stats.challenge) { tickChallenge(); chalTimer = setInterval(tickChallenge, 500); }
+    else if (v.mode !== 'alert' && v.stats && !v.stats.offer && v.stats.board && v.stats.board.state !== 'off') { tickBoard(); chalTimer = setInterval(tickBoard, 500); }
     else if (v.mode !== 'alert' && v.stats && v.stats.next) { tickNext(); chalTimer = setInterval(tickNext, 500); }
     clearInterval(cdTimer); cdTimer = null;
     if (v.mode === 'alert' && v.alert) { tickCountdown(); cdTimer = setInterval(tickCountdown, 100); }

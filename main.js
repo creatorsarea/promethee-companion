@@ -464,7 +464,10 @@ function currentView() {
   if (live && live.active) {
     idleSeconds = computeIdle({ startedAtMs: live.startedAt, endedAtMs: now, trackedSeconds: live.trackedSeconds, samples: sampler.samples(), callIntervals: live.callIntervals || [] }).idleSeconds;
   }
-  return computeView({ db: live, fg: foreground.getForeground(), now, idleSeconds, samplerSince: sampler.since() });
+  // longest time Windows reported without input this session (0 if a device keeps the PC active)
+  let inputGapMax = 0;
+  for (const smp of sampler.samples()) inputGapMax = Math.max(inputGapMax, Number(smp.idleSeconds) || 0);
+  return computeView({ db: live, fg: foreground.getForeground(), now, idleSeconds, samplerSince: sampler.since(), inputGapMax });
 }
 
 function pushView(force) {
