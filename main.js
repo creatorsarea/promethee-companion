@@ -104,7 +104,8 @@ ipcMain.handle('studio:init', async () => {
   catch (e) { tokenWarning = e.message; }
   const frNow = await snapFr();
   const frHistory = fr.loadHistory(FR_FILE);
-  for (const s of sessions) s.frGain = fr.gainFor(frHistory, s.startedAt, s.endedAt);
+  const seasonStart = frNow ? frNow.seasonStartedAt : null;
+  for (const s of sessions) s.frGain = fr.gainFor(frHistory, s.startedAt, s.endedAt, seasonStart);
 
   return {
     ok: true, appVersion: paths.appVersion, profile, sessions, posts, fonts, icons: loadSceneIcons(paths), availableTiers, tokenWarning, frNow,
@@ -144,7 +145,8 @@ ipcMain.handle('studio:frDelta', async (_e, opts) => {
     // FR earned = score now - last score we saw before that rescore (the companion snapshots it every
     // 10 min and when a session starts), i.e. what the Promethee end screen shows
     const hist = fr.loadHistory(FR_FILE);
-    const before = updatedAt ? [...hist].reverse().find(s => s.ts < updatedAt && s.score != null) || null : null;
+    // only a snapshot of the same season counts: the score restarts from zero each season
+    const before = updatedAt && st ? [...hist].reverse().find(s => s.ts < updatedAt && s.score != null && fr.sameSeason(s, st, st.seasonStartedAt)) || null : null;
     if (st) fr.record(FR_FILE, st);
     const gain = st && st.score != null && before ? Math.max(0, Math.round(st.score - before.score)) : null;
     return { ok: true, delta, updatedAt, score: st ? st.score : null, gain, sessionStart: startedAt };
@@ -158,7 +160,7 @@ ipcMain.handle('studio:sessions', async () => {
     let posts = {}; try { const { token, uid } = loadToken(paths); posts = await fetchMyPosts(token, uid); } catch {}
     const frNow = await snapFr();
     const h = fr.loadHistory(FR_FILE);
-    for (const s of sessions) s.frGain = fr.gainFor(h, s.startedAt, s.endedAt);
+    for (const s of sessions) s.frGain = fr.gainFor(h, s.startedAt, s.endedAt, frNow ? frNow.seasonStartedAt : null);
     return { ok: true, sessions, posts, frNow };
   } catch (e) { return { ok: false, error: e.message }; }
 });
