@@ -31,6 +31,7 @@ const { publishOrEdit } = require('./lib/publish');
 const { Worker } = require('worker_threads');
 const { computeIdle, createSampler } = require('./lib/idle');
 const { computeView } = require('./lib/companion-view');
+const { assess: assessBoard } = require('./lib/board');
 const foreground = require('./lib/foreground');
 const macLoginItem = require('./lib/login-item-mac');
 const macNotch = require('./lib/notch-mac');
@@ -128,6 +129,7 @@ ipcMain.handle('studio:live', async () => {
     live: true, sessionId: st.sessionId, task: st.task || null, startedAt: st.startedAt, endedAt: null, paused: !!st.paused,
     durMin: d.durMin, durLabel: d.label, xp: '+0', session: fmtSession(st.startedAt, Date.now()),
     companion: { switches: sw, focus: Math.round(100 - penalty), penalty: Math.round(penalty), trackedSeconds: Math.round(tracked), idleSeconds: 0, bonusXp: null },
+    board: liveBoard({ ...st, trackedSeconds: tracked }),
   };
 });
 // Standing after the latest session (league, place, places, FR earned), polled by Card Studio right
@@ -466,7 +468,18 @@ function currentView() {
   if (live && live.active) {
     idleSeconds = computeIdle({ startedAtMs: live.startedAt, endedAtMs: now, trackedSeconds: live.trackedSeconds, samples: sampler.samples(), callIntervals: live.callIntervals || [] }).idleSeconds;
   }
-  return computeView({ db: live, fg: foreground.getForeground(), now, idleSeconds, samplerSince: sampler.since() });
+  return computeView({ db: live, fg: foreground.getForeground(), now, idleSeconds, samplerSince: sampler.since(), board: liveBoard(live, now) });
+}
+// Would the running session count for the board if it ended now? (lib/board.js, Promethee's rules)
+function liveBoard(live, now = Date.now()) {
+  if (!live || !live.active) return null;
+  try {
+    return assessBoard({
+      startedAtMs: live.startedAt, durationSeconds: live.trackedSeconds, appSwitchCount: Number(live.appSwitchCount) || 0,
+      systemSamples: sampler.samples(), deviceSamples: sampler.deviceSamples(), live: true,
+      partial: sampler.since() - Number(live.startedAt) > 60e3,   // the companion started after the session
+    });
+  } catch { return null; }
 }
 
 function pushView(force) {
@@ -546,7 +559,9 @@ function boot() {
   // macOS: the companion is a menu bar utility. Without this, a Dock icon and a Cmd-Tab entry
   // would stay for a window that never takes the focus. Card Studio brings the icon back while open.
   if (IS_MAC && app.dock) app.dock.hide();
-  sampler = createSampler(() => powerMonitor.getSystemIdleTime());
+  let inputClock = null;
+  try { inputClock = require('./lib/inputclock').loadInputClock(resolve(), app.getPath('userData')); } catch {}
+  sampler = createSampler(() => powerMonitor.getSystemIdleTime(), inputClock);
   foreground.start();
   createCompanion();
 

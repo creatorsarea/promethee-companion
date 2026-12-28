@@ -66,11 +66,15 @@
       var s = v.stats;
       var ch = s.challenge && !celebrated[s.challenge.id] ? s.challenge : null;
       var of = !ch && s.offer ? s.offer : null;          // Promethee's Accept popup is open
-      var nx = !ch && !of && s.next ? s.next : null;     // estimate of the next offer
-      key = 'stats:' + JSON.stringify([s.switches, s.penalty, s.focus, s.late, v.paused, ch && ch.id, ch && ch.xp, of && of.id, nx && nx.xp]);
+      var bd = !ch && !of && s.board ? s.board : null;   // the session would not count for the board
+      var nx = !ch && !of && !bd && s.next ? s.next : null;     // estimate of the next offer
+      key = 'stats:' + JSON.stringify([s.switches, s.penalty, s.focus, s.late, v.paused, ch && ch.id, ch && ch.xp, of && of.id, nx && nx.xp, bd && [bd.state, bd.switches, bd.needed]]);
       var warn = s.late ? '<span class="warnbadge">!<span class="tt">Companion started after the session began: idle time before it launched is unknown, so focus may differ slightly from Promethee.</span></span>' : '';
       var pill = ch ? '<div class="chal" id="chal"><span class="chal-k">Challenge</span><span class="chal-xp">+' + ch.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>'
         : of ? '<div class="chal offer" id="chal"><span class="chal-k">New challenge</span><span class="chal-xp">+' + of.xp + ' XP</span></div>'
+        : bd ? (bd.state === 'off'
+            ? '<div class="chal board" id="chal"><span class="chal-k">Not counted</span><span class="chal-t">' + (bd.reason === 'periodic' ? 'Steady inputs' : 'Switch app ' + bd.switches + '/' + bd.needed) + '</span></div>'
+            : '<div class="chal board" id="chal"><span class="chal-k">Off board in</span><span class="chal-t" id="chalT">--:--</span></div>')
         : nx ? '<div class="chal next" id="chal"><span class="chal-k">Next</span><span class="chal-xp">+' + nx.xp + ' XP</span><span class="chal-t" id="chalT">--:--</span></div>'
         : '';
       html = pill +
@@ -111,6 +115,22 @@
     var left = ch.endsAt ? (ch.endsAt - Date.now()) / 1000 : ch.frozenSec;
     if (el) el.textContent = fmtLeft(left);
     if (ch.endsAt && left <= 0) celebrate(ch.id, ch.xp);
+  }
+  // board countdown (red): time left before the running session stops counting for the board
+  var boardPeeked = {};
+  function tickBoard() {
+    var b = view && view.stats && view.stats.board, el = document.getElementById('chalT');
+    if (!b || !el) return;
+    var left = b.endsAt ? (b.endsAt - Date.now()) / 1000 : b.frozenSec;
+    el.textContent = left > 0 ? fmtLeft(left) : '0:00';
+  }
+  function checkBoard(v) {
+    var b = v.stats && v.stats.board;
+    if (!b) return;
+    var k = b.state + (b.needed || '');
+    if (boardPeeked[k]) return;
+    boardPeeked[k] = true;
+    peek(4000);
   }
   // next offer: Promethee checks every 30 s, so it shows up within ~30 s after the countdown ends
   function tickNext() {
@@ -167,7 +187,7 @@
 
   function render(v) {
     var prev = view;
-    if (v.stats) { checkChallenges(v); checkOffer(v); }
+    if (v.stats) { checkChallenges(v); checkOffer(v); checkBoard(v); }
     view = v;
     if (v.mode !== state) {
       var first = state === null;
@@ -185,6 +205,7 @@
     }
     clearInterval(chalTimer); chalTimer = null;
     if (v.mode !== 'alert' && v.stats && v.stats.challenge) { tickChallenge(); chalTimer = setInterval(tickChallenge, 500); }
+    else if (v.mode !== 'alert' && v.stats && !v.stats.offer && v.stats.board && v.stats.board.state === 'warn') { tickBoard(); chalTimer = setInterval(tickBoard, 500); }
     else if (v.mode !== 'alert' && v.stats && v.stats.next) { tickNext(); chalTimer = setInterval(tickNext, 500); }
     clearInterval(cdTimer); cdTimer = null;
     if (v.mode === 'alert' && v.alert) { tickCountdown(); cdTimer = setInterval(tickCountdown, 100); }

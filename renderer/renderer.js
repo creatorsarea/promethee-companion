@@ -69,8 +69,44 @@ window.addEventListener('message', e => {
 });
 new ResizeObserver(fitScene).observe(document.getElementById('cw'));
 
+// ---- board check (lib/board.js): does the session count for the leaderboard, and what is missing ----
+function renderBoard(s) {
+  const box = $('boardBox'), b = s && s.board;
+  if (!b) { box.hidden = true; return; }
+  box.hidden = false; box.innerHTML = '';
+  const tracked = s.live ? (s.companion && s.companion.trackedSeconds) || 0 : 0;
+  const risk = s.live && b.counted && b.deadlineSec && b.deadlineSec - tracked <= 30 * 60;
+  const cls = !b.judged && b.counted ? 'na' : !b.counted ? 'off' : risk ? 'risk' : 'ok';
+  box.className = 'bd ' + cls;
+  const title = !b.counted
+    ? (s.live ? 'Would not count for the board if it ended now' : (b.reason === 'too_short' ? 'Not counted: under 15 min' : 'Not counted for the board'))
+    : !b.judged ? 'Counts (not checked: started before 14 Dec)'
+    : risk ? `Counts for now: stops counting in ${fmtH(b.deadlineSec - tracked)} unless something changes`
+    : s.live ? 'Counts for the board if it ends now' : 'Counts for the board';
+  const h = el('div', 'bd-h'); h.append(el('span', 'bd-dot'), el('span', null, title)); box.appendChild(h);
+  const ul = el('ul');
+  const line = (c, sub) => {
+    const li = el('li', sub ? 'sub' : (c.ok ? 'ok' : 'no'));
+    li.append(el('span', 'k', sub ? (c.ok ? '✓' : '·') : (c.ok ? '✓' : '✗')), el('span', null, c.label));
+    if (c.value) li.append(el('span', 'v', c.value));
+    return li;
+  };
+  for (const c of b.criteria) {
+    if (!b.judged && (c.key === 'periodic' || c.key === 'still' || c.key === 'device')) continue;
+    ul.appendChild(line(c));
+    if (c.sub) { const li = el('li', 'blk'), sub = el('ul'); for (const x of c.sub) sub.appendChild(line(x, true)); li.appendChild(sub); ul.appendChild(li); }
+    if (c.note) { const li = el('li', 'blk'); li.appendChild(el('div', 'bd-note', c.note)); ul.appendChild(li); }
+  }
+  box.appendChild(ul);
+  if (b.fix) box.appendChild(el('div', 'bd-fix', b.fix));
+  else if (risk) box.appendChild(el('div', 'bd-fix', 'To keep it counting: switch app once (20 s+ in the other app) before then.'));
+  if (s.live && b.partial) box.appendChild(el('div', 'bd-note', 'The companion started after this session: its checks only cover the time since then.'));
+  if (!s.live && !b.counted && b.reason !== 'too_short') box.appendChild(el('div', 'bd-note', 'Same verdict as Promethee\'s "no real activity was detected" message.'));
+}
+
 function applySession(idx) {
   current = sessions[idx];
+  renderBoard(current);
   // rank = place inside the league (what the app shows after a session); only known live, so it is
   // filled for the latest session (running or finished); older ones keep the value typed by hand
   const latest = idx === 0 || (sessions[0].live && idx === 1);
@@ -173,6 +209,7 @@ async function liveTick() {
       $('sessionSel').options[0].textContent = sessions[0].pickLabel;
       if (current && current.live) {
         current = sessions[0];
+        renderBoard(current);
         const c = current.companion, changed = prev.switches !== c.switches || prev.penalty !== c.penalty || prev.focus !== c.focus;
         postScene(changed ? 'setup' : 'update');   // 'setup' replays the scripted scene with the new numbers
       }
