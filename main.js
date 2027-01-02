@@ -409,17 +409,35 @@ ipcMain.on('companion:dragEnd', () => {
 });
 
 // ---------------- live data loop ----------------
-let worker = null, reqId = 0;
+// sql.js never gives back the memory of a closed database: each read of the (50 MB+) Promethee DB
+// leaves ~0.1 MB behind in the worker. During a session the DB changes every few seconds, so after a
+// day or two the worker runs out of memory and every read fails, which left the companion on "zzz".
+// The worker is therefore replaced every WORKER_MAX_READS reads, after a failed read, and when a read
+// takes longer than READ_TIMEOUT_MS (a worker that died without an error no longer hangs the loop).
+const WORKER_MAX_READS = 400, READ_TIMEOUT_MS = 20000;
+let worker = null, workerReads = 0, reqId = 0;
 const pendingReq = new Map();
+function failPending(e) { for (const r of pendingReq.values()) r.reject(e); pendingReq.clear(); }
+function dropWorker() {
+  const w = worker; worker = null; workerReads = 0;
+  failPending(new Error('live worker replaced'));
+  if (w) w.terminate().catch(() => {});
+}
 function liveStatusAsync(p) {
+  if (worker && workerReads >= WORKER_MAX_READS) dropWorker();
   if (!worker) {
-    worker = new Worker(path.join(__dirname, 'lib', 'live-worker.js'));
-    worker.on('message', m => { const r = pendingReq.get(m.id); if (!r) return; pendingReq.delete(m.id); m.ok ? r.resolve(m.result) : r.reject(new Error(m.error)); });
-    worker.on('error', e => { for (const r of pendingReq.values()) r.reject(e); pendingReq.clear(); worker = null; });
-    worker.on('exit', () => { worker = null; });
+    const w = worker = new Worker(path.join(__dirname, 'lib', 'live-worker.js'));
+    w.on('message', m => { const r = pendingReq.get(m.id); if (!r) return; pendingReq.delete(m.id); m.ok ? r.resolve(m.result) : r.reject(new Error(m.error)); });
+    w.on('error', e => { if (worker === w) { worker = null; workerReads = 0; failPending(e); } });
+    w.on('exit', () => { if (worker === w) { worker = null; workerReads = 0; failPending(new Error('live worker exited')); } });
   }
-  const id = ++reqId;
-  return new Promise((resolve, reject) => { pendingReq.set(id, { resolve, reject }); worker.postMessage({ id, paths: p }); });
+  workerReads++;
+  const id = ++reqId, w = worker;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { if (pendingReq.delete(id)) { reject(new Error('live read timed out')); if (worker === w) dropWorker(); } }, READ_TIMEOUT_MS);
+    pendingReq.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
+    w.postMessage({ id, paths: p });
+  });
 }
 
 let paths = null, db = null, dbReadAt = 0, dbStamp = '', reading = false, lastSent = '';
@@ -450,6 +468,7 @@ async function pollDb() {
     db = st; dbReadAt = Date.now(); dbStamp = stamp;
     sampler.follow(st);
   } catch (e) {
+    dropWorker();                       // a worker that failed once (out of memory) keeps failing
     paths = null;                       // Promethee updated / moved: re-resolve next time
     db = { active: false, error: e.message }; dbReadAt = Date.now();
     sampler.follow(null);
