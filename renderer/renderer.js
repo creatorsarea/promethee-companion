@@ -525,3 +525,6 @@ async function publish() {
 
 $('publish').addEventListener('click', publish);
 boot().catch(e => { $('loadMsg').textContent = 'Something went wrong: ' + e.message; $('loadMsg').style.opacity = 1; });
+
+// ---- restart (same as the tray's "Restart companion") ----
+$('rstBtn').onclick = () => { $('rstBtn').disabled = true; $('rstBtn').lastChild.textContent = 'Restarting'; window.studio.restart(); };
