@@ -174,6 +174,10 @@ async function refreshUpdate() {
   if (tray) buildTrayMenu();
 }
 ipcMain.handle('studio:updateInfo', () => updateInfo);
+// Restart the whole app (companion + Card Studio): a clean process, a fresh DB worker, fresh state.
+// relaunch() starts the new instance once this one has exited, so the single-instance lock is free.
+function restartApp() { app.isQuitting = true; app.relaunch(); app.quit(); }
+ipcMain.handle('studio:restart', () => { setTimeout(restartApp, 50); });
 ipcMain.handle('studio:openUpdate', () => { if (updateInfo && update.isOwnUrl(updateInfo.url)) shell.openExternal(updateInfo.url); });
 
 // Stats section: local numbers (no network) and an on-demand comparison with other people
@@ -561,6 +565,7 @@ function buildTrayMenu() {
     { type: 'separator' },
     { label: IS_MAC ? 'Open at login' : 'Launch at Windows startup', type: 'checkbox', checked: isAutoLaunch(), click: i => setAutoLaunch(i.checked) },
     { type: 'separator' },
+    { label: 'Restart companion', click: restartApp },
     { label: 'Quit', click: () => { app.isQuitting = true; app.quit(); } },
   ]));
 }

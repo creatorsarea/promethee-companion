@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('studio', {
   follow: () => ipcRenderer.invoke('studio:follow'),
   updateInfo: () => ipcRenderer.invoke('studio:updateInfo'),
   openUpdate: () => ipcRenderer.invoke('studio:openUpdate'),
+  restart: () => ipcRenderer.invoke('studio:restart'),
   live: () => ipcRenderer.invoke('studio:live'),
   sessions: () => ipcRenderer.invoke('studio:sessions'),
   frDelta: opts => ipcRenderer.invoke('studio:frDelta', opts),
